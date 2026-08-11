@@ -1,0 +1,77 @@
+name: Verify and publish public capability briefing
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "public-briefing-pages"
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Public presentation safety
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the proposed artifact
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify the public publishing boundary
+        run: python scripts/verify_public_deck.py
+
+  build:
+    name: Build allowlisted Pages artifact
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+    steps:
+      - name: Check out the approved artifact
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - name: Assemble only the public artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f site/index.html
+          test -f presentations/governed-ai-discovery/index.html
+          test ! -L site/index.html
+          test ! -L presentations/governed-ai-discovery/index.html
+          test ! -L presentations/governed-ai-discovery/README.md
+          mkdir -p _site/presentations/governed-ai-discovery
+          cp site/index.html _site/index.html
+          cp presentations/governed-ai-discovery/index.html _site/presentations/governed-ai-discovery/index.html
+          cp presentations/governed-ai-discovery/README.md _site/presentations/governed-ai-discovery/README.md
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy Pages artifact
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5
